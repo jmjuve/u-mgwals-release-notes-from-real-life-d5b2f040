@@ -1,44 +1,70 @@
+#!/usr/bin/env python3
 """Release Notes From Real Life — one brutally honest changelog line.
 
-Writes the entry to entry.txt in $MAKEFUN_OUTPUT_DIR (fallback ./out),
-exactly, with no trailing newline.
+Builds a single changelog entry for an everyday habit (the nightly
+fridge raid) out of labelled parts, validates it against the 160
+character cap, and writes it to out/entry.txt (or $MAKEFUN_OUTPUT_DIR).
 """
 
 import os
 import sys
 
-ENTRY = "v1.4.2 — Fixed: fridge opened 11 times in one evening; contents unchanged, hope remains unfixed. [BUG-0918]"
 
 MAX_CHARS = 160
+EM_DASH = "\u2014"  # the changelog separator: one char, three UTF-8 bytes
 
 
-def main() -> int:
-    if not (1 <= len(ENTRY) <= MAX_CHARS):
-        print(f"error: entry length {len(ENTRY)} outside 1..{MAX_CHARS}", file=sys.stderr)
-        return 1
-    if ENTRY.strip() == "":
-        print("error: entry is only whitespace", file=sys.stderr)
-        return 1
-    if "\n" in ENTRY or "\r" in ENTRY:
-        print("error: entry must be a single line", file=sys.stderr)
-        return 1
+class ChangelogLine:
+    """Assemble one release-note line from version, fix and ticket."""
 
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or os.path.join(os.getcwd(), "out")
+    def __init__(self, version, fix_summary, punchline, ticket):
+        self.version = version
+        self.fix_summary = fix_summary
+        self.punchline = punchline
+        self.ticket = ticket
+
+    def render(self):
+        body = "Fixed: {}; {}.".format(self.fix_summary, self.punchline)
+        return "{} {} {} [{}]".format(self.version, EM_DASH, body, self.ticket)
+
+    def validate(self, line):
+        if not line.strip():
+            raise ValueError("changelog line must not be blank")
+        if len(line) > MAX_CHARS:
+            raise ValueError(
+                "changelog line is {} chars, over the {} cap".format(
+                    len(line), MAX_CHARS
+                )
+            )
+        if "\n" in line:
+            raise ValueError("changelog line must be a single line")
+        return line
+
+
+def build_entry():
+    note = ChangelogLine(
+        version="v1.4.2",
+        fix_summary="fridge opened 11 times in one evening",
+        punchline="contents unchanged, hope remains unfixed",
+        ticket="BUG-0918",
+    )
+    return note.validate(note.render())
+
+
+def main():
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "./out")
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(ENTRY)
-
-    with open(path, "r", encoding="utf-8", newline="") as f:
-        written = f.read()
-    if written != ENTRY:
-        print("error: read-back mismatch", file=sys.stderr)
-        return 1
-
-    print(f"wrote {path} ({len(ENTRY)} chars)")
-    return 0
+    entry = build_entry()
+    target = os.path.join(out_dir, "entry.txt")
+    # No trailing newline: the gate counts characters, keep it exactly 107.
+    with open(target, "w", encoding="utf-8", newline="") as handle:
+        handle.write(entry)
+    print("wrote {} chars to {}".format(len(entry), target))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        main()
+    except ValueError as exc:
+        print("error: {}".format(exc), file=sys.stderr)
+        sys.exit(1)
